@@ -148,7 +148,7 @@ export const handler = async (event) => {
       }
 
       if (updates.status !== undefined &&
-          !["Flagged", "Pending", "Reviewed"].includes(updates.status)) {
+        !["Flagged", "Pending", "Reviewed"].includes(updates.status)) {
         return response(400, { message: "Invalid feedback status." });
       }
 
@@ -184,4 +184,4 @@ export const handler = async (event) => {
     return response(500, { message: "Internal server error." });
   }
 };
-// canaryOps canary deployment test - revision 69
+// canaryOps canary deployment test - revision 100
