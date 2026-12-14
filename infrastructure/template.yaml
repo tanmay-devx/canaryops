@@ -1,0 +1,431 @@
+
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+
+Description: canaryOps Serverless Feedback API with Canary Deployments
+
+# --------------------------------------------------
+# GLOBAL CONFIGURATION
+# --------------------------------------------------
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 10
+    MemorySize: 128
+    Environment:
+      Variables:
+        FEEDBACK_TABLE: !Sub "${AWS::StackName}-Feedback"
+        COURSES_TABLE: !Sub "${AWS::StackName}-Courses"
+        TEACHERS_TABLE: !Sub "${AWS::StackName}-Teachers"
+        SETTINGS_TABLE: !Sub "${AWS::StackName}-Settings"
+
+# --------------------------------------------------
+# RESOURCES
+# --------------------------------------------------
+
+Resources:
+
+  # ------------------------------------------------
+  # API GATEWAY HTTP API
+  # ------------------------------------------------
+
+  CampusVoiceApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: $default
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - PUT
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  # ------------------------------------------------
+  # HEALTH CHECK LAMBDA
+  # ------------------------------------------------
+
+  HealthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/health.handler
+      Events:
+        HealthApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/health
+            Method: GET
+
+
+  # ------------------------------------------------
+  # CORS PREFLIGHT HANDLER
+  # ------------------------------------------------
+
+  OptionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/options.handler
+      Events:
+        OptionsFeedback:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/feedback
+            Method: OPTIONS
+
+        OptionsFeedbackItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/feedback/{id}
+            Method: OPTIONS
+
+        OptionsCourses:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/courses
+            Method: OPTIONS
+
+        OptionsCoursesItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/courses/{id}
+            Method: OPTIONS
+
+        OptionsTeachers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/teachers
+            Method: OPTIONS
+
+        OptionsTeachersItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/teachers/{id}
+            Method: OPTIONS
+
+
+  # ------------------------------------------------
+  # FEEDBACK CRUD LAMBDA
+  # CANARY DEPLOYMENT ENABLED
+  # ------------------------------------------------
+
+  FeedbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/feedback.handler
+
+      # Publish Lambda versions and create the live alias
+      AutoPublishAlias: live
+
+      # CodeDeploy gradual traffic shifting
+      DeploymentPreference:
+        Type: Canary10Percent5Minutes
+        Alarms:
+          - !Ref FeedbackCanaryErrorAlarm
+
+      Policies:
+        - Statement:
+            - Sid: FeedbackTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt FeedbackTable.Arn
+
+      Events:
+
+        FeedbackCollection:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/feedback
+            Method: ANY
+
+        FeedbackItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/feedback/{id}
+            Method: ANY
+
+  # ------------------------------------------------
+  # COURSES CRUD LAMBDA
+  # ------------------------------------------------
+
+  CoursesFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/courses.handler
+      Policies:
+        - Statement:
+            - Sid: CoursesTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt CoursesTable.Arn
+      Events:
+        CoursesCollection:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/courses
+            Method: ANY
+
+        CoursesItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/courses/{id}
+            Method: ANY
+
+  # ------------------------------------------------
+  # TEACHERS CRUD LAMBDA
+  # ------------------------------------------------
+
+  TeachersFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/teachers.handler
+      Policies:
+        - Statement:
+            - Sid: TeachersTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:Scan
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:DeleteItem
+              Resource: !GetAtt TeachersTable.Arn
+      Events:
+        TeachersCollection:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/teachers
+            Method: ANY
+
+        TeachersItem:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/teachers/{id}
+            Method: ANY
+
+  # ------------------------------------------------
+  # SETTINGS LAMBDA
+  # ------------------------------------------------
+
+  SettingsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/
+      Handler: src/handlers/settings.handler
+      Policies:
+        - Statement:
+            - Sid: SettingsTableAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !GetAtt SettingsTable.Arn
+      Events:
+        GetSettings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/settings
+            Method: GET
+
+        UpdateSettings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref CampusVoiceApi
+            Path: /api/settings
+            Method: PUT
+
+  # ------------------------------------------------
+  # CLOUDWATCH ALARM FOR CANARY ROLLBACK
+  # ------------------------------------------------
+
+  FeedbackCanaryErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-FeedbackCanaryErrors"
+      AlarmDescription: >
+        Roll back the Feedback Lambda deployment if errors
+        are detected during canary traffic shifting.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref FeedbackFunction
+        - Name: Resource
+          Value: !Sub "${FeedbackFunction}:live"
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  ApiGateway5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-Api5xxErrors"
+      AlarmDescription: >
+        Alert when API Gateway HTTP API returns 5XX server errors.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - Name: ApiId
+          Value: !Ref CampusVoiceApi
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  # ------------------------------------------------
+  # DYNAMODB - FEEDBACK TABLE
+  # ------------------------------------------------
+
+  FeedbackTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Feedback"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ------------------------------------------------
+  # DYNAMODB - COURSES TABLE
+  # ------------------------------------------------
+
+  CoursesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Courses"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ------------------------------------------------
+  # DYNAMODB - TEACHERS TABLE
+  # ------------------------------------------------
+
+  TeachersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Teachers"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+  # ------------------------------------------------
+  # DYNAMODB - SETTINGS TABLE
+  # ------------------------------------------------
+
+  SettingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-Settings"
+      BillingMode: PAY_PER_REQUEST
+      SSESpecification:
+        SSEEnabled: true
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+
+# --------------------------------------------------
+# OUTPUTS
+# --------------------------------------------------
+
+Outputs:
+
+  CampusVoiceApiUrl:
+    Description: canaryOps API Gateway URL
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com"
+
+  HealthEndpoint:
+    Description: Health check endpoint
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com/api/health"
+
+  FeedbackEndpoint:
+    Description: Feedback API endpoint
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com/api/feedback"
+
+  CoursesEndpoint:
+    Description: Courses API endpoint
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com/api/courses"
+
+  TeachersEndpoint:
+    Description: Teachers API endpoint
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com/api/teachers"
+
+  SettingsEndpoint:
+    Description: Settings API endpoint
+    Value: !Sub "https://${CampusVoiceApi}.execute-api.${AWS::Region}.amazonaws.com/api/settings"
+
+  FeedbackTableName:
+    Description: DynamoDB Feedback table
+    Value: !Ref FeedbackTable
+
+  CoursesTableName:
+    Description: DynamoDB Courses table
+    Value: !Ref CoursesTable
+
+  TeachersTableName:
+    Description: DynamoDB Teachers table
+    Value: !Ref TeachersTable
+
+  SettingsTableName:
+    Description: DynamoDB Settings table
+    Value: !Ref SettingsTable

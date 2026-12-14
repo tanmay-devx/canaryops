@@ -1,0 +1,15 @@
+{
+  "name": "canaryops-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "canaryOps serverless backend",
+  "scripts": {
+    "test": "node --test",
+    "test:health": "node --test tests/health.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.1189.0",
+    "@aws-sdk/lib-dynamodb": "^3.1189.0"
+  }
+}

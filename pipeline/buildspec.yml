@@ -1,0 +1,39 @@
+version: 0.2
+
+phases:
+  install:
+    runtime-versions:
+      nodejs: 22
+    commands:
+      - echo "Checking AWS SAM CLI..."
+      - sam --version || pip3 install --quiet aws-sam-cli
+      - echo "Installing backend dependencies..."
+      - cd backend && npm ci
+
+  pre_build:
+    commands:
+      - echo "Running backend unit tests..."
+      - cd "$CODEBUILD_SRC_DIR/backend" && npm test
+      - cd "$CODEBUILD_SRC_DIR"
+      - echo "Validating SAM template..."
+      - sam validate --lint --template-file infrastructure/template.yaml
+
+  build:
+    commands:
+      - echo "Building SAM application..."
+      - sam build --template-file infrastructure/template.yaml --build-dir infrastructure/.aws-sam/build
+
+  post_build:
+    commands:
+      - echo "Deploying canaryOps stack canaryops-dev..."
+      - |
+        sam deploy \
+          --template-file infrastructure/.aws-sam/build/template.yaml \
+          --stack-name canaryops-dev \
+          --s3-bucket canaryops-sam-artifacts-774055931789-ap-south-1 \
+          --s3-prefix canaryops-dev \
+          --region ap-south-1 \
+          --role-arn "$CFN_DEPLOY_ROLE_ARN" \
+          --capabilities CAPABILITY_IAM \
+          --no-confirm-changeset \
+          --no-fail-on-empty-changeset

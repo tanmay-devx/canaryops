@@ -1,0 +1,14 @@
+version = 0.1
+
+[default.deploy.parameters]
+stack_name = "canaryops-dev"
+resolve_s3 = false
+s3_prefix = "canaryops-dev"
+region = "ap-south-1"
+profile = "canaryops"
+confirm_changeset = true
+capabilities = "CAPABILITY_IAM"
+image_repositories = []
+
+[default.global.parameters]
+region = "ap-south-1"
